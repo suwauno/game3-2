@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>お絵描きアプリ（レイヤー/ズーム/消しゴム対応）</title>
+<style>
+body { margin:0; font-family:sans-serif; background:#222; color:#fff; }
+.toolbar { display:flex; gap:8px; padding:8px; background:#333; align-items:center; flex-wrap:wrap; }
+.toolbar > * { border-radius:8px; border:none; padding:6px 8px; }
+#layers { display:flex; gap:6px; align-items:center; }
+.layer { padding:4px 8px; background:#555; border-radius:6px; cursor:pointer; }
+.layer.active { background:#ff9800; }
+#canvasWrap { position:relative; width:100vw; height:calc(100vh - 70px); overflow:hidden; background:#111; }
+#viewCanvas { position:absolute; left:0; top:0; touch-action:none; background:#fff; }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <input type="color" id="color" value="#000000">
+  <input type="range" id="size" min="1" max="40" value="5">
+  <button onclick="setMode('pen')">ペン</button>
+  <button onclick="setMode('eraser')">消しゴム</button>
+  <button onclick="clearLayer()">レイヤー消去</button>
+  <button onclick="addLayer()">＋レイヤー</button>
+  <div id="layers"></div>
+  <label>ズーム</label>
+  <input type="range" id="zoom" min="0.5" max="3" step="0.1" value="1">
+  <button onclick="saveImage()">保存</button>
+</div>
+
+<div id="canvasWrap">
+  <canvas id="viewCanvas"></canvas>
+</div>
+
+<script>
+const viewCanvas = document.getElementById('viewCanvas');
+const vctx = viewCanvas.getContext('2d');
+
+let width = window.innerWidth;
+let height = window.innerHeight - 70;
+viewCanvas.width = width;
+viewCanvas.height = height;
+
+let layers = [];
+let activeLayer = 0;
+let drawing = false;
+let mode = 'pen';
+let scale = 1;
+
+function createLayer() {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  return c;
+}
+
+function addLayer() {
+  layers.push(createLayer());
+  activeLayer = layers.length - 1;
+  renderLayerUI();
+}
+
+function renderLayerUI() {
+  const container = document.getElementById('layers');
+  container.innerHTML = '';
+  layers.forEach((_, i) => {
+    const div = document.createElement('div');
+    div.className = 'layer' + (i === activeLayer ? ' active' : '');
+    div.textContent = 'L' + (i+1);
+    div.onclick = () => { activeLayer = i; renderLayerUI(); };
+    container.appendChild(div);
+  });
+}
+
+function clearLayer() {
+  const ctx = layers[activeLayer].getContext('2d');
+  ctx.clearRect(0,0,width,height);
+}
+
+function setMode(m) { mode = m; }
+
+function getPos(e) {
+  if (e.touches) {
+    return { x: e.touches[0].clientX/scale, y: e.touches[0].clientY/scale };
+  }
+  return { x: e.offsetX/scale, y: e.offsetY/scale };
+}
+
+viewCanvas.addEventListener('mousedown', start);
+viewCanvas.addEventListener('mousemove', draw);
+viewCanvas.addEventListener('mouseup', end);
+viewCanvas.addEventListener('mouseout', end);
+viewCanvas.addEventListener('touchstart', start);
+viewCanvas.addEventListener('touchmove', draw);
+viewCanvas.addEventListener('touchend', end);
+
+function start(e) {
+  drawing = true;
+  const pos = getPos(e);
+  const ctx = layers[activeLayer].getContext('2d');
+  ctx.beginPath();
+  ctx.moveTo(pos.x, pos.y);
+}
+
+function draw(e) {
+  if (!drawing) return;
+  e.preventDefault();
+  const pos = getPos(e);
+  const ctx = layers[activeLayer].getContext('2d');
+
+  ctx.lineTo(pos.x, pos.y);
+  ctx.lineWidth = document.getElementById('size').value;
+  ctx.lineCap = 'round';
+
+  if (mode === 'eraser') {
+    ctx.globalCompositeOperation = 'destination-out';
+  } else {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = document.getElementById('color').value;
+  }
+
+  ctx.stroke();
+  redraw();
+}
+
+function end() { drawing = false; }
+
+function redraw() {
+  vctx.setTransform(scale,0,0,scale,0,0);
+  vctx.clearRect(0,0,width,height);
+  layers.forEach(layer => {
+    vctx.drawImage(layer,0,0);
+  });
+}
+
+// zoom
+const zoomSlider = document.getElementById('zoom');
+zoomSlider.addEventListener('input', () => {
+  scale = parseFloat(zoomSlider.value);
+  redraw();
+});
+
+function saveImage() {
+  const exportCanvas = document.createElement('canvas');
+  exportCanvas.width = width;
+  exportCanvas.height = height;
+  const ectx = exportCanvas.getContext('2d');
+  layers.forEach(layer => ectx.drawImage(layer,0,0));
+
+  const link = document.createElement('a');
+  link.download = 'drawing.png';
+  link.href = exportCanvas.toDataURL();
+  link.click();
+}
+
+// init
+addLayer();
+redraw();
+
+window.addEventListener('resize', () => {
+  width = window.innerWidth;
+  height = window.innerHeight - 70;
+  viewCanvas.width = width;
+  viewCanvas.height = height;
+  layers = layers.map(old => {
+    const c = createLayer();
+    c.getContext('2d').drawImage(old,0,0);
+    return c;
+  });
+  redraw();
+});
+</script>
+
+</body>
+</html>
